@@ -1,0 +1,29 @@
+{
+	"geode": "6.2.0",
+	"gd": { "win": "2.2091" },
+	"id": "leevigarrison-lgtm.geometry-dash-bot",
+	"name": "Geometry Dash Bot",
+	"version": "v0.1.0",
+	"developer": "leevigarrison-lgtm",
+	"description": "Scans a level's hitboxes and triggers. Pathfinding comes later.",
+	"settings": {
+		"scan-on-enter": {
+			"type": "bool",
+			"name": "Scan levels",
+			"description": "Scan every level when it opens and save the result as JSON.",
+			"default": true
+		},
+		"show-overlay": {
+			"type": "bool",
+			"name": "Show scanned hitboxes",
+			"description": "Draw the scanned hitboxes over the level. Drawn from the scan, not the live objects.",
+			"default": true
+		},
+		"verify": {
+			"type": "bool",
+			"name": "Verify mode",
+			"description": "Ignore deaths and compare every hazard the game reports with the scan. Levels cannot be completed in this mode.",
+			"default": false
+		}
+	}
+}
