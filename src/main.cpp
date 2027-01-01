@@ -1,4 +1,5 @@
 #include "AutoRun.hpp"
+#include "Play.hpp"
 #include "Scan.hpp"
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
@@ -43,13 +44,15 @@ Session s_session;
 std::vector<int> s_autoLevels; // developer option: levels to open one after another
 bool s_autoRun = false;
 bool s_autoRecord = false;
+bool s_autoPlay = false;
+int s_autoSkip = -1;
 int s_autoSeed = 1000; // recordings with the same seed press at the same steps
 float s_autoSpeed = 1; // game speed during automatic runs; physics steps stay the same length
 
 constexpr float kTolerance = 0.05f;
 
 bool verifyEnabled() {
-    return (s_autoRun && !s_autoRecord) || Mod::get()->getSettingValue<bool>("verify");
+    return (s_autoRun && !s_autoRecord && !s_autoPlay) || Mod::get()->getSettingValue<bool>("verify");
 }
 
 std::string fileStem(LevelScan const& scan) {
@@ -92,6 +95,8 @@ void drawOverlay(PlayLayer* layer) {
 }
 
 bool gdbot::autoRecording() { return s_autoRun && s_autoRecord; }
+bool gdbot::autoPlaying() { return s_autoRun && s_autoPlay; }
+int gdbot::autoSkip() { return s_autoSkip; }
 float gdbot::autoSpeed() { return s_autoSpeed; }
 int gdbot::autoSeed() { return s_autoSeed; }
 
@@ -185,6 +190,7 @@ class $modify(BotPlayLayer, PlayLayer) {
             s.overlay->setID("scan-overlay"_spr);
             m_objectLayer->addChild(s.overlay, 10000);
         }
+        if (autoPlaying() || (!s_autoRun && !s.verifying && Mod::get()->getSettingValue<bool>("play"))) startPlaying(this, s.scan);
     }
 
     void postUpdate(float dt) {
@@ -192,6 +198,10 @@ class $modify(BotPlayLayer, PlayLayer) {
         auto& s = s_session;
         if (s.layer != this || !s.active || s.finished) return;
         if (s.overlay) drawOverlay(this);
+        if (autoPlaying()) {
+            s.time += dt;
+            if (s.shots < 8 && s.time > 3.f + s.shots * 6.f) saveShot();
+        }
         if (!s.verifying) return;
 
         // The game resets this when a level starts, so keep applying it.
@@ -293,6 +303,9 @@ $on_mod(Loaded) {
     if (Mod::get()->getLaunchArgument("auto-levels")) {
         PlatformToolbox::toggleFullScreen(false, false, false);
         PlatformToolbox::resizeWindow(1280, 720);
+        // Switching recreates the graphics context, which loses the shaders.
+        CCShaderCache::sharedShaderCache()->reloadDefaultShaders();
+        ccGLInvalidateStateCache();
         muteMusic();
     }
 }
@@ -300,7 +313,9 @@ $on_mod(Loaded) {
 // Developer option: --geode:leevigarrison-lgtm.geometry-dash-bot.auto-levels=1,2,3
 // opens those main levels in verify mode, writes the reports, then exits.
 // Add --geode:leevigarrison-lgtm.geometry-dash-bot.auto-speed=3 to run faster,
-// or --geode:leevigarrison-lgtm.geometry-dash-bot.auto-record to record physics instead.
+// or --geode:leevigarrison-lgtm.geometry-dash-bot.auto-record to record physics instead,
+// or --geode:leevigarrison-lgtm.geometry-dash-bot.auto-play to find a route and play it.
+// With auto-play, auto-skip=N leaves out press N, to check that mistakes still kill.
 class $modify(MenuLayer) {
     bool init() {
         if (Mod::get()->getLaunchArgument("auto-levels")) muteMusic();
@@ -319,6 +334,10 @@ class $modify(MenuLayer) {
                 s_autoSeed = utils::numFromString<int>(*seed).unwrapOr(1000);
             }
             s_autoRecord = Mod::get()->getLaunchFlag("auto-record");
+            s_autoPlay = Mod::get()->getLaunchFlag("auto-play");
+            if (auto skip = Mod::get()->getLaunchArgument("auto-skip")) {
+                s_autoSkip = utils::numFromString<int>(*skip).unwrapOr(-1);
+            }
             s_autoRun = !s_autoLevels.empty();
             if (s_autoRun) Loader::get()->queueInMainThread([] { openNextLevel(); });
         }

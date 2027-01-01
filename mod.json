@@ -5,13 +5,19 @@
 	"name": "Geometry Dash Bot",
 	"version": "v0.1.0",
 	"developer": "leevigarrison-lgtm",
-	"description": "Scans a level's hitboxes and triggers. Pathfinding comes later.",
+	"description": "Reads a level's hitboxes, searches for a route and plays it. Cube sections only so far.",
 	"settings": {
 		"scan-on-enter": {
 			"type": "bool",
 			"name": "Scan levels",
 			"description": "Scan every level when it opens and save the result as JSON.",
 			"default": true
+		},
+		"play": {
+			"type": "bool",
+			"name": "Play levels",
+			"description": "Search for a route when a level opens, then play it. Runs by the bot do not count as progress. Needs Scan levels.",
+			"default": false
 		},
 		"show-overlay": {
 			"type": "bool",

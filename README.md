@@ -3,7 +3,8 @@
 A Geometry Dash mod that will work out whether a level is possible and then play it.
 It searches for a route by simulating many paths, so no machine learning is needed.
 
-**Status:** the level scanner and the cube simulator work. The pathfinder is not built yet.
+**Status:** the bot finds and plays the first cube section of a level, up to the first portal to another
+mode. It cannot finish a whole level yet.
 
 ## What the scanner does
 
@@ -80,6 +81,42 @@ Copy the files from `records/` and `scans/` in the mod's save folder into one fo
 cl /std:c++20 /O2 /EHsc tests/compare.cpp src/sim/CubeSim.cpp /Fe:compare.exe
 python tests/compare.py compare.exe <folder> 1 2
 ```
+
+## Pathfinder
+
+`src/sim/Pathfinder.cpp` advances many simulated paths together, one step at a time. At each
+step every path tries both holding and releasing. Paths that die are dropped, near-identical
+ones are merged, and up to 2,000 varied ones are kept (more if they all die). From the paths
+that reach the goal it takes the one with the fewest presses and shortest holds, then moves
+each press towards the middle of the time window in which it works.
+
+Turn on **Play levels** in the mod's settings to use it. The route is drawn in the level:
+white is the path, yellow is where the button is held. Runs by the bot use the game's test
+mode so they do not count as progress. After the first section you get control back.
+
+Results in the real game, with deaths on, three runs per level:
+
+| Level | Search | Presses | Tightest press | Survived | Reached (share of level) |
+|---|---|---|---|---|---|
+| Stereo Madness | 7.4 s | 29 | 108 ms | 3 of 3 | 30% |
+| Back On Track | 11.8 s | 52 | 100 ms | 3 of 3 | 50% |
+| Polargeist | 5.0 s | 44 | 62 ms | 3 of 3 | 35% |
+| Dry Out | 16.4 s | 77 | 4 ms | 3 of 3 | 68% |
+| Base After Base | 13.1 s | 55 | 4 ms | 3 of 3 | 54% |
+| Can't Let Go | 12.4 s | 61 | 4 ms | 3 of 3 | 58% |
+| Jumper | 6.8 s | 27 | 4 ms | 3 of 3 | 25% |
+
+The player stayed within 0.0001 units of the simulated path. As a control, leaving out one
+press in Stereo Madness killed the cube in three of three runs.
+
+Limits: a 4 ms press works for the bot but not for a person, and does not mean the level
+needs one; the search does not look for the most forgiving route. "No route found" is not
+proof that a level is impossible, because similar paths are merged and some are dropped.
+
+To repeat the test, start the game with `auto-levels` (see above) and
+`--geode:leevigarrison-lgtm.geometry-dash-bot.auto-play`. Add `auto-skip=11` in the same way
+for the control. To search without the game, build `tests/solve.cpp` with the two files in
+`src/sim` and run `python tests/solve.py solve.exe <folder with scans> 1 2`.
 
 ## Building (Windows)
 

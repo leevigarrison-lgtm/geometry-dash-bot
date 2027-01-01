@@ -16,25 +16,38 @@ def kind(name):
     return 6 if name.endswith('_portal') else 7
 
 
-exe, data, levels = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3:]
-failed = False
-for level in levels:
-    scan = json.load(open(glob.glob(os.path.join(data, f'{level}-*.json'))[0]))
-    with tempfile.TemporaryDirectory() as folder:
-        objects, rows = os.path.join(folder, 'level.txt'), os.path.join(folder, 'rows.txt')
-        with open(objects, 'w') as f:
-            for o in scan['objects']:
-                if o['type'] in IGNORED: continue
-                r = o.get('radius', 0)
-                x, y, w, h = o.get('box', [o['x'] - r, o['y'] - r, 2 * r, 2 * r])
-                code = kind(o['type'])
-                if 'corners' in o:  # rotated hitboxes are not covered yet: flag their whole area
-                    xs, ys = zip(*o['corners'])
-                    x, y, w, h, code = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), 7
-                print(code, o['id'], o['x'], o['y'], x, y, x + w, y + h, r, o['uid'], file=f)
-        with open(rows, 'w') as f:
-            for row in csv.DictReader(open(os.path.join(data, f'{level}.csv'))):
-                print(*(row[c] for c in COLUMNS), file=f)
-        print(f"== {scan['level_name']}", flush=True)
-        failed |= subprocess.run([exe, objects, rows]).returncode != 0
-sys.exit(failed)
+def load_scan(data, level):
+    return json.load(open(glob.glob(os.path.join(data, f'{level}-*.json'))[0]))
+
+
+def write_level(scan, path):
+    with open(path, 'w') as f:
+        for o in scan['objects']:
+            if o['type'] in IGNORED: continue
+            r = o.get('radius', 0)
+            x, y, w, h = o.get('box', [o['x'] - r, o['y'] - r, 2 * r, 2 * r])
+            code = kind(o['type'])
+            if 'corners' in o:  # rotated hitboxes are not covered yet: flag their whole area
+                xs, ys = zip(*o['corners'])
+                x, y, w, h, code = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), 7
+            print(code, o['id'], o['x'], o['y'], x, y, x + w, y + h, r, o['uid'], file=f)
+
+
+def main():
+    exe, data, levels = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3:]
+    failed = False
+    for level in levels:
+        scan = load_scan(data, level)
+        with tempfile.TemporaryDirectory() as folder:
+            objects, rows = os.path.join(folder, 'level.txt'), os.path.join(folder, 'rows.txt')
+            write_level(scan, objects)
+            with open(rows, 'w') as f:
+                for row in csv.DictReader(open(os.path.join(data, f'{level}.csv'))):
+                    print(*(row[c] for c in COLUMNS), file=f)
+            print(f"== {scan['level_name']}", flush=True)
+            failed |= subprocess.run([exe, objects, rows]).returncode != 0
+    sys.exit(failed)
+
+
+if __name__ == '__main__':
+    main()
