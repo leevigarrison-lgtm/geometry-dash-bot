@@ -3,7 +3,7 @@
 A Geometry Dash mod that will work out whether a level is possible and then play it.
 It searches for a route by simulating many paths, so no machine learning is needed.
 
-**Status:** the level scanner works. The simulator and pathfinder are not built yet.
+**Status:** the level scanner and the cube simulator work. The pathfinder is not built yet.
 
 ## What the scanner does
 
@@ -37,6 +37,49 @@ Not tested yet: rotated hitboxes, slopes, moving or toggled objects, dual mode a
 platformer levels. The hitboxes are a snapshot from the start of the level. Objects
 in a group targeted by a known motion or toggle trigger are marked `can_change`.
 Slopes are stored as their bounding box plus the game's raw direction value.
+
+## Cube simulator
+
+`src/sim` reproduces the cube's physics without the game, one step (1/240 s) at a time.
+It runs about 6.8 million steps per second on one core of the development PC.
+
+It was checked by recording the real game with random inputs on seven main levels
+(Stereo Madness to Jumper) and replaying the same inputs in the simulator:
+
+| | Real game | Simulator |
+|---|---|---|
+| Steps compared | 702,144 | 0 movement mismatches |
+| Steps with a death | 143,919 | 143,919 predicted, 0 false |
+
+Positions agree to within 0.0001 units. Most steps come from runs that ignore deaths, so
+that the recordings reach the end of each level. The rules were worked out from some of
+these recordings. In the last test on new inputs, four of five levels matched at once and
+Jumper showed one missing rule (falling through the floor with flipped gravity), which
+was then added.
+
+Covered: blocks, hazards, yellow pads and orbs, gravity pads and portals, the height limit,
+and the small sideways snap between blocks. Only at normal size and normal speed.
+
+Not covered: other pads and orbs, mini size, speed changes, slopes, moving objects, dual
+mode, platformer levels and all other game modes. The simulator flags objects it does not
+cover instead of guessing.
+
+### Repeating the check
+
+Start the game with these options to record levels 1 and 2, silently and at 5x speed:
+
+```
+--geode:leevigarrison-lgtm.geometry-dash-bot.auto-levels=1,2
+--geode:leevigarrison-lgtm.geometry-dash-bot.auto-speed=5
+--geode:leevigarrison-lgtm.geometry-dash-bot.auto-record
+```
+
+Copy the files from `records/` and `scans/` in the mod's save folder into one folder, then:
+
+```
+cl /std:c++20 /O2 /EHsc tests/compare.cpp src/sim/CubeSim.cpp /Fe:compare.exe
+python tests/compare.py compare.exe <folder> 1 2
+```
 
 ## Building (Windows)
 

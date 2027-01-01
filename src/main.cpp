@@ -1,3 +1,4 @@
+#include "AutoRun.hpp"
 #include "Scan.hpp"
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
@@ -41,12 +42,14 @@ struct Session {
 Session s_session;
 std::vector<int> s_autoLevels; // developer option: levels to open one after another
 bool s_autoRun = false;
+bool s_autoRecord = false;
+int s_autoSeed = 1000; // recordings with the same seed press at the same steps
 float s_autoSpeed = 1; // game speed during automatic runs; physics steps stay the same length
 
 constexpr float kTolerance = 0.05f;
 
 bool verifyEnabled() {
-    return s_autoRun || Mod::get()->getSettingValue<bool>("verify");
+    return (s_autoRun && !s_autoRecord) || Mod::get()->getSettingValue<bool>("verify");
 }
 
 std::string fileStem(LevelScan const& scan) {
@@ -86,16 +89,25 @@ void drawOverlay(PlayLayer* layer) {
     }
 }
 
-void openNextLevel() {
+}
+
+bool gdbot::autoRecording() { return s_autoRun && s_autoRecord; }
+float gdbot::autoSpeed() { return s_autoSpeed; }
+int gdbot::autoSeed() { return s_autoSeed; }
+
+void gdbot::openNextLevel() {
     if (s_autoLevels.empty()) {
         log::info("Auto run finished");
         return CCDirector::get()->end();
     }
     int id = s_autoLevels.front();
     s_autoLevels.erase(s_autoLevels.begin());
+    FMODAudioEngine::sharedEngine()->setBackgroundMusicVolume(0);
     auto level = GameLevelManager::get()->getMainLevel(id, false);
     CCDirector::get()->replaceScene(PlayLayer::scene(level, false));
 }
+
+namespace {
 
 void finishVerification() {
     auto& s = s_session;
@@ -269,20 +281,29 @@ class $modify(GJBaseGameLayer) {
     }
 };
 
+// Automatic runs are silent. The game loads its saved volume during startup, so
+// this is applied again when the menu and each level open.
+static void muteMusic() {
+    FMODAudioEngine::sharedEngine()->setBackgroundMusicVolume(0);
+}
+
 // Automatic runs use a window: Windows minimizes a fullscreen game when it loses
 // focus, and a minimized game stops running.
 $on_mod(Loaded) {
     if (Mod::get()->getLaunchArgument("auto-levels")) {
         PlatformToolbox::toggleFullScreen(false, false, false);
         PlatformToolbox::resizeWindow(1280, 720);
+        muteMusic();
     }
 }
 
 // Developer option: --geode:leevigarrison-lgtm.geometry-dash-bot.auto-levels=1,2,3
 // opens those main levels in verify mode, writes the reports, then exits.
-// Add --geode:leevigarrison-lgtm.geometry-dash-bot.auto-speed=3 to run faster.
+// Add --geode:leevigarrison-lgtm.geometry-dash-bot.auto-speed=3 to run faster,
+// or --geode:leevigarrison-lgtm.geometry-dash-bot.auto-record to record physics instead.
 class $modify(MenuLayer) {
     bool init() {
+        if (Mod::get()->getLaunchArgument("auto-levels")) muteMusic();
         if (!MenuLayer::init()) return false;
         static bool checked = false;
         if (checked) return true;
@@ -294,6 +315,10 @@ class $modify(MenuLayer) {
             if (auto speed = Mod::get()->getLaunchArgument("auto-speed")) {
                 s_autoSpeed = utils::numFromString<float>(*speed).unwrapOr(1.f);
             }
+            if (auto seed = Mod::get()->getLaunchArgument("auto-seed")) {
+                s_autoSeed = utils::numFromString<int>(*seed).unwrapOr(1000);
+            }
+            s_autoRecord = Mod::get()->getLaunchFlag("auto-record");
             s_autoRun = !s_autoLevels.empty();
             if (s_autoRun) Loader::get()->queueInMainThread([] { openNextLevel(); });
         }
