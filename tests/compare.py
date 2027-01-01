@@ -7,7 +7,7 @@ import csv, glob, json, os, subprocess, sys, tempfile
 KINDS = {'solid': 0, 'hazard': 1, 'animated_hazard': 1, 'yellow_pad': 2, 'gravity_pad': 3,
          'gravity_portal_normal': 4, 'gravity_portal_inverse': 5, 'yellow_orb': 8}
 IGNORED = {'secret_coin', 'user_coin', 'cube_portal', 'solo_portal', 'size_portal_normal', 'mirror_portal_on',
-           'mirror_portal_off', 'special', 'modifier', 'collectible'}
+           'mirror_portal_off', 'collectible'}
 COLUMNS = ['attempt', 'step', 'hold', 'node_x', 'node_y', 'vy', 'ground', 'flipped', 'mode', 'died']
 
 
@@ -24,10 +24,14 @@ for level in levels:
         objects, rows = os.path.join(folder, 'level.txt'), os.path.join(folder, 'rows.txt')
         with open(objects, 'w') as f:
             for o in scan['objects']:
-                if o['type'] in IGNORED or 'corners' in o: continue
+                if o['type'] in IGNORED: continue
                 r = o.get('radius', 0)
                 x, y, w, h = o.get('box', [o['x'] - r, o['y'] - r, 2 * r, 2 * r])
-                print(kind(o['type']), o['id'], o['x'], o['y'], x, y, x + w, y + h, r, o['uid'], file=f)
+                code = kind(o['type'])
+                if 'corners' in o:  # rotated hitboxes are not covered yet: flag their whole area
+                    xs, ys = zip(*o['corners'])
+                    x, y, w, h, code = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), 7
+                print(code, o['id'], o['x'], o['y'], x, y, x + w, y + h, r, o['uid'], file=f)
         with open(rows, 'w') as f:
             for row in csv.DictReader(open(os.path.join(data, f'{level}.csv'))):
                 print(*(row[c] for c in COLUMNS), file=f)
