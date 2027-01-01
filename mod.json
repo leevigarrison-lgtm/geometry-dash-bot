@@ -5,7 +5,7 @@
 	"name": "Geometry Dash Bot",
 	"version": "v0.1.0",
 	"developer": "leevigarrison-lgtm",
-	"description": "Reads a level's hitboxes, searches for a route and plays it. Cube sections only so far.",
+	"description": "Reads a level's hitboxes, searches for a route and plays it. Cube and ship only so far.",
 	"settings": {
 		"scan-on-enter": {
 			"type": "bool",

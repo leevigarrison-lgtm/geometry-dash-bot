@@ -22,8 +22,8 @@ int main(int argc, char** argv) {
     }
     auto states = playRoute(level, route.presses, options);
     int tightest = 1000;
-    for (auto const& p : route.presses) tightest = std::min(tightest, p.windowSize);
-    std::printf("  route found | %zu presses | %d steps | ends at x %.0f (%s) | tightest press %d steps (%.0f ms) | %.1fM steps in %.2f s\n",
+    for (auto const& p : route.presses) if (p.windowSize) tightest = std::min(tightest, p.windowSize);
+    std::printf("  route found | %zu presses | %d steps | ends at x %.0f (%s) | tightest cube press %d steps (%.0f ms) | %.1fM steps in %.2f s\n",
         route.presses.size(), route.steps, states.back().x, states.back().left ? "portal" : "end", tightest, tightest / 0.24, route.simulated / 1e6, seconds);
     for (auto const& p : route.presses) std::printf(" %d-%d(%d)", p.start, p.end, p.windowSize);
     std::printf("\n");

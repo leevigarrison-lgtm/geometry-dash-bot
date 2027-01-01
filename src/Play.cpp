@@ -4,6 +4,7 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <chrono>
+#include <random>
 #include <thread>
 
 using namespace geode::prelude;
@@ -11,7 +12,7 @@ using namespace gdbot;
 
 namespace {
 
-constexpr int kAutoRuns = 3; // automatic runs play the route this many times
+constexpr float kMaxFrame = 0.1f; // most game time to advance between two drawn frames
 
 struct Player {
     PlayLayer* layer = nullptr;
@@ -20,6 +21,7 @@ struct Player {
     sim::Route route;
     std::vector<sim::State> expected; // simulated state after each step
     bool playing = false;
+    bool finishing = false;           // past the last object, waiting for the game to end the level
     bool holding = false;
     int step = 0;
     size_t next = 0;                  // next press in the route
@@ -47,10 +49,13 @@ std::optional<sim::Kind> kindOf(ScannedObject const& o) {
         case GravityPad: return sim::Kind::GravityPad;
         case NormalGravityPortal: return sim::Kind::GravityNormal;
         case InverseGravityPortal: return sim::Kind::GravityInverse;
+        case PinkJumpPad: return sim::Kind::PinkPad;
+        case ShipPortal: return sim::Kind::ShipPortal;
+        case CubePortal: return sim::Kind::CubePortal;
         case YellowJumpRing: return sim::Kind::YellowOrb;
-        case ShipPortal: case BallPortal: case UfoPortal: case WavePortal: case RobotPortal:
+        case BallPortal: case UfoPortal: case WavePortal: case RobotPortal:
         case SpiderPortal: case SwingPortal: case DualPortal: case TeleportPortal: return sim::Kind::Exit;
-        case SecretCoin: case UserCoin: case Collectible: case CubePortal: case SoloPortal:
+        case SecretCoin: case UserCoin: case Collectible: case SoloPortal:
         case RegularSizePortal: case InverseMirrorPortal: case NormalMirrorPortal: return std::nullopt;
         default: return sim::Kind::Unsupported;
     }
@@ -88,6 +93,7 @@ void beginRun() {
     p.step = 0;
     p.next = 0;
     p.holding = false;
+    p.finishing = false;
     p.largestError = 0;
     p.playing = true;
 }
@@ -127,23 +133,25 @@ void finishAuto() {
     });
 }
 
-void endRun(bool survived, int killer) {
+void endRun(bool survived, int killer, bool completed = false) {
     auto& p = *s_player;
-    p.playing = false;
+    p.playing = p.finishing = false;
     auto player = p.layer->m_player1;
     auto run = matjson::Value::object();
     run["survived"] = survived;
     run["steps"] = p.step;
     run["x"] = player->getPositionX();
-    run["became_ship"] = player->m_isShip;
+    run["level_completed"] = completed;
+    run["saved_percent"] = p.layer->m_level->m_normalPercent.value();
     run["killer_id"] = killer;
     run["largest_error"] = p.largestError;
     p.runs.push(run);
-    if (survived) tell(fmt::format("Route complete at x {:.0f}. You have control.", player->getPositionX()));
+    if (completed) tell(fmt::format("Level complete! Largest error {:.5f}", p.largestError));
+    else if (survived) tell(fmt::format("Route complete at x {:.0f}. You have control.", player->getPositionX()));
     else log::warn("Route failed at x {} step {} (object {}), largest error {}", player->getPositionX(), p.step, killer, p.largestError);
     saveReport();
     if (!autoPlaying()) return;
-    if (p.runs.size() >= kAutoRuns) finishAuto();
+    if (static_cast<int>(p.runs.size()) >= autoRuns()) finishAuto();
     else if (survived) Loader::get()->queueInMainThread([] { restart(); });
     // After a death the game restarts the level itself.
 }
@@ -211,13 +219,25 @@ class $modify(PlayLayer) {
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
-        if (autoPlaying() && s_player && s_player->layer == this) CCDirector::get()->getScheduler()->setTimeScale(autoSpeed());
+        if (autoPlaying() && s_player && s_player->layer == this) {
+            CCDirector::get()->getScheduler()->setTimeScale(autoSpeed());
+            static std::mt19937 random(1);
+            if (autoLag() && random() % 60 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(50 + random() % 400));
+        }
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         bool const alive = !player->m_isDead;
         PlayLayer::destroyPlayer(player, object);
-        if (alive && player->m_isDead && playing(this)) endRun(false, object ? object->m_objectID : 0);
+        if (alive && player->m_isDead && s_player && s_player->layer == this && (s_player->playing || s_player->finishing)) endRun(false, object ? object->m_objectID : 0);
+    }
+
+    // Only the game decides that a level is complete.
+    void levelComplete() {
+        bool const ours = s_player && s_player->layer == this && (s_player->finishing || s_player->playing);
+        // The end screen would pause the next automatic run.
+        if (!ours || !autoPlaying()) PlayLayer::levelComplete();
+        if (ours) endRun(true, 0, true);
     }
 
     void onQuit() {
@@ -227,6 +247,14 @@ class $modify(PlayLayer) {
 };
 
 class $modify(GJBaseGameLayer) {
+    // Landing on some blocks nudges the player sideways by an amount that depends on where
+    // the block is drawn. Blocks slide into place as they enter the screen, so after a long
+    // freeze the player could land on one that has not arrived yet and leave the route.
+    // While the bot plays, a freeze slows the game down instead.
+    void update(float dt) {
+        GJBaseGameLayer::update(playing(this) ? std::min(dt, kMaxFrame) : dt);
+    }
+
     void processQueuedButtons(float dt, bool clearInputQueue) {
         if (playing(this)) {
             auto& p = *s_player;
@@ -246,11 +274,21 @@ class $modify(GJBaseGameLayer) {
         int result = GJBaseGameLayer::checkCollisions(player, dt, ignoreDamage);
         if (!playing(this) || player != m_player1 || player->m_isDead) return result;
         auto& p = *s_player;
-        auto const& want = p.expected[p.step];
+        auto const want = p.expected[p.step];
+        bool const onTrack = p.largestError < 0.01f;
         p.largestError = std::max({p.largestError, std::abs(player->getPositionX() - want.x), std::abs(player->getPositionY() - want.y)});
+        if (onTrack && p.largestError >= 0.01f) {
+            log::warn("Left the route at step {}: game ({}, {}) vy {} ground {}, planned ({}, {}) vy {} ground {}, button {}, frame position ({}, {})",
+                p.step, player->getPositionX(), player->getPositionY(), player->m_yVelocity, player->m_isOnGround,
+                want.x, want.y, want.vy, want.grounded, p.holding, player->m_position.x, player->m_position.y);
+        }
         if (++p.step >= static_cast<int>(p.expected.size())) {
             if (p.holding) this->handleButton(false, 1, true);
-            endRun(true, 0);
+            if (want.left) endRun(true, 0);
+            else {
+                p.playing = false;
+                p.finishing = true;
+            }
         }
         return result;
     }

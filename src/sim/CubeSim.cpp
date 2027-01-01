@@ -13,12 +13,17 @@ constexpr double kGravity = 0.958199 * 0.9 * 0.25;
 constexpr double kJump = 11.18;
 constexpr double kMaxFall = 15;
 constexpr double kYellowPad = 16;
+constexpr double kPinkPad = 10.4;
 constexpr double kGravityPad = 6.4;
 constexpr float kMaxY = 2790;
 constexpr float kHalf = 15;       // full hitbox
 constexpr float kInnerHalf = 4.5f; // only this part dies inside a block
 constexpr float kLandDepth = 10;  // how deep into a block the player can be and still land on it
+constexpr float kShipLandDepth = 6;
 constexpr float kFloorY = 105;
+constexpr float kShipHeight = 300; // distance between floor and ceiling in ship sections
+constexpr double kShipMaxRise = 8;
+constexpr double kShipMaxFall = 6.4;
 constexpr float kSectionWidth = 100;
 constexpr double kFallingSpeed = 2 * 0.958199; // the game counts anything slower upwards as falling
 constexpr float kMaxSnap = 1;
@@ -36,6 +41,14 @@ bool touchesHazard(Object const& o, float x, float y) {
     return dx * dx + dy * dy <= o.radius * o.radius;
 }
 
+}
+
+static bool used(State const& s, int orb) {
+    return std::find(s.usedOrbs.begin(), s.usedOrbs.end(), orb) != s.usedOrbs.end();
+}
+
+static void use(State& s, int orb) {
+    s.usedOrbs = {orb, s.usedOrbs[0], s.usedOrbs[1]};
 }
 
 static int sectionOf(float x) { return std::max(0, static_cast<int>(x / kSectionWidth)); }
@@ -75,25 +88,33 @@ void Level::step(State& s, bool hold, bool ignoreDeath) const {
     if (!hold) s.pressUnused = false;
 
     // A press uses an orb the player is already touching, even in the air. The game
-    // forgets an orb one step late, so one that was just left still counts.
+    // forgets an orb one step late, so one that was just left still counts. Jumping off
+    // the ground while touching an orb uses it up too, without an extra boost.
     bool orbJump = false;
-    if (pressed && !s.grounded) {
+    if (pressed) {
         auto const [begin, end] = nearby(s.x);
-        for (int index = end - 1; index >= begin && !orbJump; --index) {
+        for (int index = end - 1; index >= begin; --index) {
             auto const& o = m_objects[index];
-            if (o.kind != Kind::YellowOrb || index == s.lastOrb) continue;
+            if (o.kind != Kind::YellowOrb || used(s, index)) continue;
             if (!overlaps(o, s.x, s.y, kHalf) && !overlaps(o, s.previousX, s.previousY, kHalf)) continue;
-            s.lastOrb = index;
+            use(s, index);
             orbJump = true;
+            break;
         }
     }
 
     // A fresh press jumps before gravity applies; a held jump replaces gravity for one step.
-    if (orbJump || (s.grounded && hold)) {
+    if (orbJump || (!s.ship && s.grounded && hold)) {
         s.vy = up * kJump;
         if (pressed) s.vy = round3(s.vy - up * kGravity);
         s.grounded = false;
         s.pressUnused = false;
+    }
+    else if (s.ship) {
+        s.pressUnused = false; // flying uses up the press, so only a fresh one works on orbs
+        bool const falling = s.flipped ? s.vy > kFallingSpeed : s.vy < kFallingSpeed;
+        double const force = hold ? (falling ? 0.5 : 0.4) : (falling ? -0.32 : -0.48);
+        s.vy = round3(s.vy + up * kGravity * force);
     }
     else {
         // The game's "falling" test is not symmetric, so with flipped gravity the player
@@ -101,7 +122,8 @@ void Level::step(State& s, bool hold, bool ignoreDeath) const {
         if (s.flipped ? s.vy > kFallingSpeed : s.vy < kFallingSpeed) s.grounded = false;
         s.vy = round3(s.vy - up * kGravity);
     }
-    if (s.vy * up < -kMaxFall) s.vy = -up * kMaxFall;
+    if (s.ship) s.vy = up * std::clamp(s.vy * up, -kShipMaxFall, kShipMaxRise);
+    else if (s.vy * up < -kMaxFall) s.vy = -up * kMaxFall;
 
     float const previousY = s.y;
     s.previousX = s.x;
@@ -111,7 +133,15 @@ void Level::step(State& s, bool hold, bool ignoreDeath) const {
 
     // The floor only holds the player up with normal gravity. With flipped gravity the
     // player passes through it and dies.
-    if (s.y < kFloorY && !s.flipped) {
+    if (s.ship) {
+        float const low = s.floor + kHalf, high = s.ceiling - kHalf;
+        if (s.y < low || s.y > high) {
+            s.y = std::clamp(s.y, low, high);
+            s.vy = 0;
+            s.grounded = true;
+        }
+    }
+    else if (s.y < kFloorY && !s.flipped) {
         s.y = kFloorY;
         s.vy = 0;
         s.grounded = true;
@@ -134,16 +164,17 @@ void Level::step(State& s, bool hold, bool ignoreDeath) const {
         if (o.kind == Kind::Solid || o.kind == Kind::Hazard || !overlaps(o, s.x, s.y, kHalf)) continue;
         switch (o.kind) {
             case Kind::YellowPad:
+            case Kind::PinkPad:
             case Kind::GravityPad:
                 if (s.lastPad == index) break;
                 s.lastPad = index;
-                s.vy = up * (o.kind == Kind::YellowPad ? kYellowPad : kGravityPad);
+                s.vy = up * (o.kind == Kind::YellowPad ? kYellowPad : o.kind == Kind::PinkPad ? kPinkPad : kGravityPad);
                 s.grounded = false;
                 if (o.kind == Kind::GravityPad) s.flipped = !s.flipped;
                 break;
             case Kind::YellowOrb:
-                if (!s.pressUnused || s.lastOrb == index) break;
-                s.lastOrb = index;
+                if (!s.pressUnused || used(s, index)) break;
+                use(s, index);
                 s.pressUnused = false;
                 s.vy = up * kJump;
                 s.grounded = false;
@@ -157,6 +188,20 @@ void Level::step(State& s, bool hold, bool ignoreDeath) const {
                 s.grounded = false;
                 break;
             }
+            case Kind::ShipPortal:
+                if (s.ship) break;
+                s.ship = true;
+                s.floor = std::max(kFloorY - kHalf, std::floor((o.y - kShipHeight / 2) / 30) * 30);
+                s.ceiling = s.floor + kShipHeight;
+                s.vy /= 2;
+                s.grounded = false;
+                break;
+            case Kind::CubePortal:
+                if (!s.ship) break;
+                s.ship = false;
+                s.vy /= 2;
+                s.grounded = false;
+                break;
             case Kind::Exit: s.left = true; break;
             default: s.unsupported = true; break;
         }
@@ -167,17 +212,19 @@ void Level::step(State& s, bool hold, bool ignoreDeath) const {
         auto const& o = m_objects[index];
         if (o.kind != Kind::Solid || !overlaps(o, s.x, s.y, kHalf)) continue;
         bool const falling = s.vy * up <= 0;
-        float const depth = s.flipped
+        // A ship can also slide along the underside of a block.
+        bool const under = s.ship ? s.vy > 0 || (s.vy == 0 && s.flipped) : s.flipped;
+        float const depth = under
             ? std::min(s.y, previousY) + kHalf - o.bottom
             : o.top - (std::max(s.y, previousY) - kHalf);
-        if (!falling || depth > kLandDepth) {
+        if ((!falling && !s.ship) || depth > (s.ship ? kShipLandDepth : kLandDepth)) {
             if (overlaps(o, s.x, s.y, kInnerHalf)) kill(o.id);
             continue;
         }
-        s.y = s.flipped ? o.bottom - kHalf : o.top + kHalf;
+        s.y = under ? o.bottom - kHalf : o.top + kHalf;
         s.vy = 0;
-        s.grounded = true;
-        if (s.lastBlock >= 0 && s.lastBlock != index) {
+        if (under == s.flipped) s.grounded = true;
+        if (!s.ship && s.lastBlock >= 0 && s.lastBlock != index) {
             auto const& from = m_objects[s.lastBlock];
             float const dx = o.x - from.x, dy = (o.y - from.y) * (s.flipped ? -1 : 1);
             auto jumped = [&](float x, float y) { return std::abs(dx - x) <= 1 && std::abs(dy - y) <= 1; };

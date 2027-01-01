@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -8,7 +9,7 @@
 // real game. Has no game dependencies, so it can run many paths at once.
 namespace gdbot::sim {
 
-enum class Kind : uint8_t { Solid, Hazard, YellowPad, GravityPad, GravityNormal, GravityInverse, Exit, Unsupported, YellowOrb };
+enum class Kind : uint8_t { Solid, Hazard, YellowPad, GravityPad, GravityNormal, GravityInverse, Exit, Unsupported, YellowOrb, ShipPortal, CubePortal, PinkPad };
 
 struct Object {
     Kind kind = Kind::Solid;
@@ -24,6 +25,9 @@ struct State {
     double vy = 0;
     bool grounded = true;
     bool flipped = false;
+    bool ship = false;
+    float floor = 90;         // the ship flies between these
+    float ceiling = 390;
     bool holding = false;
     bool pressUnused = false; // the current press has not caused a jump yet, so an orb can use it
     bool dead = false;
@@ -33,7 +37,7 @@ struct State {
     int lastBlock = -1;      // index of the block last landed on
     float blockOffset = 0;   // player x minus that block's x when landing
     int lastPad = -1;        // pads and orbs only trigger once
-    int lastOrb = -1;
+    std::array<int, 3> usedOrbs = {-1, -1, -1}; // newest first
     float previousX = 0, previousY = 105; // position one step earlier
 };
 

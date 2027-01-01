@@ -9,7 +9,7 @@ namespace gdbot::sim {
 struct Press {
     int start = 0;      // step on which the button goes down
     int end = 0;        // step on which it is released
-    int windowSize = 0; // how many start steps work if every other press stays the same
+    int windowSize = 0; // how many start steps work with the other presses unchanged, 0 for the ship
 };
 
 struct Route {

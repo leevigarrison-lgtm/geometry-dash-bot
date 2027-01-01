@@ -18,10 +18,12 @@ struct Recorder {
     PlayLayer* layer = nullptr;
     std::string rows;
     int attempt = 0;
+    std::vector<std::vector<int>> script; // steps where the button changes, one list per attempt
     int step = 0;
     float dt = 0;
     bool hold = false;
     int nextToggle = 0;
+    size_t toggles = 0;
     bool stopped = false; // attempt over, waiting for the reset
     int deathObject = -1; // object ID that killed the player this step, 0 for none given
     // state right after PlayerObject::update, before collisions
@@ -32,13 +34,20 @@ struct Recorder {
     int idleFrames = 0; // frames without a new step
     int lastStep = 0;
 
-    bool ignoresDeath() const { return attempt >= kDeathAttempts; }
+    bool ignoresDeath() const { return !script.empty() || attempt >= kDeathAttempts; }
+    int attempts() const { return script.empty() ? kDeathAttempts + kIgnoreAttempts : static_cast<int>(script.size()); }
+
+    void chooseToggle() {
+        if (script.empty()) nextToggle = step + (hold ? 1 + random() % 70 : 3 + random() % 150);
+        else nextToggle = ++toggles < script[attempt].size() ? script[attempt][toggles] : INT_MAX;
+    }
 
     void startAttempt() {
         random.seed(gdbot::autoSeed() + attempt);
         step = 0;
         hold = false;
-        nextToggle = 20 + random() % 200;
+        toggles = 0;
+        nextToggle = script.empty() ? 20 + random() % 200 : script[attempt].empty() ? INT_MAX : script[attempt][0];
         stopped = false;
         deathObject = -1;
         idleFrames = lastStep = 0;
@@ -57,6 +66,21 @@ int modeOf(PlayerObject* p) {
     return 0;
 }
 
+// Optional planned inputs, written by tests/inputs.py. They ignore deaths.
+std::vector<std::vector<int>> loadScript(int level) {
+    std::vector<std::vector<int>> script;
+    auto text = file::readString(Mod::get()->getSaveDir() / "inputs" / fmt::format("{}.txt", level));
+    if (!text) return script;
+    for (auto const& line : utils::string::split(text.unwrap(), "\n")) {
+        std::vector<int> toggles;
+        for (auto const& part : utils::string::split(line, " ")) {
+            if (auto step = utils::numFromString<int>(part)) toggles.push_back(step.unwrap());
+        }
+        if (!toggles.empty()) script.push_back(std::move(toggles));
+    }
+    return script;
+}
+
 void saveRows() {
     auto dir = Mod::get()->getSaveDir() / "records";
     if (!file::createDirectoryAll(dir)) return log::error("Could not create the records folder");
@@ -69,7 +93,7 @@ void endAttempt() {
     log::info("Attempt {} ended at x {} after {} steps", r.attempt, r.layer->m_player1->getPositionX(), r.step);
     r.stopped = true;
     Loader::get()->queueInMainThread([] {
-        if (r.attempt + 1 >= kDeathAttempts + kIgnoreAttempts) {
+        if (r.attempt + 1 >= r.attempts()) {
             saveRows();
             r = {};
             gdbot::openNextLevel();
@@ -94,6 +118,7 @@ class $modify(PlayLayer) {
         if (!gdbot::autoRecording()) return;
         r = {};
         r.layer = this;
+        r.script = loadScript(m_level->m_levelID.value());
         r.rows = "attempt,step,dt,hold,pre_x,pre_y,pre_vy,pre_ground,x,y,vy,ground,flipped,mode,size,speed,gravity,rotation,dual,died,obj_x,obj_y,node_x,node_y,buffered,touching,was_touching,fall_speed\n";
         m_isTestMode = true;
         for (auto object : CCArrayExt<GameObject*>(m_objects)) {
@@ -131,7 +156,7 @@ class $modify(GJBaseGameLayer) {
     void processQueuedButtons(float dt, bool clearInputQueue) {
         if (recording(this) && r.step >= r.nextToggle) {
             r.hold = !r.hold;
-            r.nextToggle = r.step + (r.hold ? 1 + r.random() % 70 : 3 + r.random() % 150);
+            r.chooseToggle();
             this->handleButton(r.hold, 1, true);
         }
         GJBaseGameLayer::processQueuedButtons(dt, clearInputQueue);

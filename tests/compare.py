@@ -5,8 +5,8 @@ Usage: python tests/compare.py <compare.exe> <data folder> <level id> [<level id
 import csv, glob, json, os, subprocess, sys, tempfile
 
 KINDS = {'solid': 0, 'hazard': 1, 'animated_hazard': 1, 'yellow_pad': 2, 'gravity_pad': 3,
-         'gravity_portal_normal': 4, 'gravity_portal_inverse': 5, 'yellow_orb': 8}
-IGNORED = {'secret_coin', 'user_coin', 'cube_portal', 'solo_portal', 'size_portal_normal', 'mirror_portal_on',
+         'gravity_portal_normal': 4, 'gravity_portal_inverse': 5, 'yellow_orb': 8, 'ship_portal': 9, 'cube_portal': 10, 'pink_pad': 11}
+IGNORED = {'secret_coin', 'user_coin', 'solo_portal', 'size_portal_normal', 'mirror_portal_on',
            'mirror_portal_off', 'collectible'}
 COLUMNS = ['attempt', 'step', 'hold', 'node_x', 'node_y', 'vy', 'ground', 'flipped', 'mode', 'died']
 

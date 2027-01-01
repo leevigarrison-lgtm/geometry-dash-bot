@@ -46,6 +46,8 @@ bool s_autoRun = false;
 bool s_autoRecord = false;
 bool s_autoPlay = false;
 int s_autoSkip = -1;
+int s_autoRuns = 3;
+bool s_autoLag = false;
 int s_autoSeed = 1000; // recordings with the same seed press at the same steps
 float s_autoSpeed = 1; // game speed during automatic runs; physics steps stay the same length
 
@@ -96,6 +98,8 @@ void drawOverlay(PlayLayer* layer) {
 
 bool gdbot::autoRecording() { return s_autoRun && s_autoRecord; }
 bool gdbot::autoPlaying() { return s_autoRun && s_autoPlay; }
+bool gdbot::autoLag() { return s_autoLag; }
+int gdbot::autoRuns() { return s_autoRuns; }
 int gdbot::autoSkip() { return s_autoSkip; }
 float gdbot::autoSpeed() { return s_autoSpeed; }
 int gdbot::autoSeed() { return s_autoSeed; }
@@ -200,7 +204,7 @@ class $modify(BotPlayLayer, PlayLayer) {
         if (s.overlay) drawOverlay(this);
         if (autoPlaying()) {
             s.time += dt;
-            if (s.shots < 8 && s.time > 3.f + s.shots * 6.f) saveShot();
+            if (s.shots < 40 && s.time > 3.f + s.shots * 10.f) saveShot();
         }
         if (!s.verifying) return;
 
@@ -315,7 +319,8 @@ $on_mod(Loaded) {
 // Add --geode:leevigarrison-lgtm.geometry-dash-bot.auto-speed=3 to run faster,
 // or --geode:leevigarrison-lgtm.geometry-dash-bot.auto-record to record physics instead,
 // or --geode:leevigarrison-lgtm.geometry-dash-bot.auto-play to find a route and play it.
-// With auto-play, auto-skip=N leaves out press N, to check that mistakes still kill.
+// With auto-play, auto-runs=N plays each route N times and auto-skip=N leaves out press N, to check that mistakes still kill.
+// auto-lag freezes the game at random moments.
 class $modify(MenuLayer) {
     bool init() {
         if (Mod::get()->getLaunchArgument("auto-levels")) muteMusic();
@@ -335,6 +340,10 @@ class $modify(MenuLayer) {
             }
             s_autoRecord = Mod::get()->getLaunchFlag("auto-record");
             s_autoPlay = Mod::get()->getLaunchFlag("auto-play");
+            s_autoLag = Mod::get()->getLaunchFlag("auto-lag");
+            if (auto runs = Mod::get()->getLaunchArgument("auto-runs")) {
+                s_autoRuns = utils::numFromString<int>(*runs).unwrapOr(3);
+            }
             if (auto skip = Mod::get()->getLaunchArgument("auto-skip")) {
                 s_autoSkip = utils::numFromString<int>(*skip).unwrapOr(-1);
             }
